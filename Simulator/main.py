@@ -14,8 +14,8 @@ class TabbedHipotGUI:
         self.root.title("Hipot System Control Panel")
         self.root.geometry("650x600")
 
-        # Connect the Controller to the Hardware
-        self.controller = TestController(on_update=self.schedule_display_update, tester=tester, esp32=esp32)
+        # Connect the Controller to the Hardware (pass None if using timer-only updates)
+        self.controller = TestController(on_update=None, tester=tester, esp32=esp32)
 
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True)
@@ -29,6 +29,7 @@ class TabbedHipotGUI:
         self.setup_emu_tab()
 
         self.root.bind_all("<KeyPress>", self.handle_keypress)
+        self.update_display()       # Draw initial state once on startup
         self.refresh_display_loop()
 
     def setup_main_tab(self):
@@ -49,9 +50,7 @@ class TabbedHipotGUI:
         self.lbl_t2_light.pack(pady=10)
         self.btn_frame = tk.Frame(self.main_tab)
         self.btn_frame.pack(fill="x", side="bottom", pady=20)
-        ttk.Button(self.btn_frame, text="Run Standard", command=lambda: self.controller.start(False)).pack(side="left", padx=5, expand=True)
-        # To be removed, as settings tab now allows to simulate fault.
-        ttk.Button(self.btn_frame, text="Demo Fault", command=lambda: self.controller.start(True)).pack(side="left", padx=5, expand=True)
+        ttk.Button(self.btn_frame, text="Run Standard", command=self.controller.start).pack(side="left", padx=5, expand=True)
         tk.Button(self.btn_frame, text="STOP", bg="red", fg="white", command=self.controller.emergency_shutdown).pack(side="left", padx=5, expand=True)
         ttk.Button(self.btn_frame, text="Reset", command=self.controller.reset).pack(side="left", padx=5, expand=True)
 
@@ -107,6 +106,7 @@ class TabbedHipotGUI:
                 self.emu_status.config(text="Enter valid non-negative numbers.")
         
     def schedule_display_update(self):
+        # Kept for compatibility if an external caller passes a callback
         try: self.root.after(0, self.update_display)
         except tk.TclError: pass
 
@@ -122,13 +122,14 @@ class TabbedHipotGUI:
         return {"STANDBY": "gray", "RUNNING": "orange", "PASSED": "green", "FAILED": "red"}.get(status, "gray")
 
     def refresh_display_loop(self):
-        self.update_display()
+        # Only redraw labels when the controller actually changed values
+        if self.controller.consume_dirty():
+            self.update_display()
         self.root.after(100, self.refresh_display_loop)
 
     def handle_keypress(self, event):
         key = event.keysym.lower()
-        if key == "s": self.controller.start(False)
-        elif key == "f": self.controller.start(True)
+        if key == "s": self.controller.start()
         elif key == "e": self.controller.emergency_shutdown()
         elif key == "r": self.controller.reset()
         elif key == "c": self.controller.set_hvil_state("CLOSED")
