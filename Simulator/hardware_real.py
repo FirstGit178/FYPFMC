@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 import time
-import serial
 
 # The Hypot 3870 uses single ASCII control bytes instead of words for replies:
 # 0x06 (6 in decimal) = command accepted (ACK)
@@ -42,12 +41,20 @@ class SerialAckClient:
     def connect(self):
         """Open the serial port if it is not already open."""
         if self.ser is None or not self.ser.is_open:
+            try:
+                import serial
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Real serial hardware requires the 'pyserial' package. "
+                    "Install it with 'python -m pip install pyserial'."
+                ) from exc
+
             self.ser = serial.Serial(
                 port=self.port,
                 baudrate=self.baudrate,
-                bytesize=serial.EIGHTBITS,   # 8 data bits
-                parity=serial.PARITY_NONE,     # No parity bit
-                stopbits=serial.STOPBITS_ONE,  # 1 stop bit
+                bytesize=serial.EIGHTBITS,
+                parity=serial.PARITY_NONE,
+                stopbits=serial.STOPBITS_ONE,
                 timeout=self.timeout,
             )
 
