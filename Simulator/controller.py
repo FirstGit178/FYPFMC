@@ -17,6 +17,7 @@ class TestController:
         # Threading and Synchronization
         self.stop_event = threading.Event() # Signal to abort running tests immediately
         self.lock = threading.Lock()        # Ensures thread-safe access to shared state variables
+        self._dirty = False                 # Tracks unread state changes so the main thread can refresh the UI
         
         # Test State Variables
         self.state = "IDLE"          # Overall status: IDLE, TESTING, PASS, FAIL, ERROR
@@ -24,21 +25,28 @@ class TestController:
         self.leakage = 0.0           # Current leakage reading (mA)
         self.test1 = "STANDBY"       # Progress of first test phase
         self.test2 = "STANDBY"       # Progress of second test phase
-        self.hvil_state = "UNKNOWN"  # High Voltage Interlock Loop state (OPEN/CLOSED)
+        self.hvil_state = "CLOSED"   # Start CLOSED so tests can run immediately in the demo
 
     def snapshot(self):
         """Returns a thread-safe dictionary of the current controller state for UI rendering."""
         with self.lock:
             return {k: getattr(self, k) for k in ["state", "voltage", "leakage", "test1", "test2", "hvil_state"]}
 
+    def consume_dirty(self):
+        """Returns True if state changed since the last UI refresh, and resets the flag."""
+        with self.lock:
+            changed = self._dirty
+            self._dirty = False
+            return changed
+
     def _set_values(self, **values):
-        """Updates multiple state variables atomically and triggers the UI update callback."""
+        """Updates multiple state variables atomically and marks state as changed for the UI."""
         with self.lock:
             for key, value in values.items():
                 setattr(self, key, value)
-        self.on_update()
+            self._dirty = True  # Main thread will pick this up safely instead of calling Tk from a worker thread
 
-    def start(self, fault=False):
+    def start(self):
         """
         Initiates the test sequence in a separate daemon thread.
         Prevents starting if already testing, in error, or if the HVIL is open.
@@ -52,10 +60,10 @@ class TestController:
             self.leakage = 0.0
             self.test1 = "RUNNING"
             self.test2 = "STANDBY"
+            self._dirty = True
         
-        self.on_update()
         # Run the sequence in the background so the UI/main thread remains responsive
-        threading.Thread(target=self._run_sequence, args=(fault,), daemon=True).start()
+        threading.Thread(target=self._run_sequence, daemon=True).start()
 
     def _ramp(self, voltages, target_voltage, test_name, leakage_limit_ua):
         """
@@ -87,17 +95,8 @@ class TestController:
 
         return True
 
-    def _run_sequence(self, fault):
+    def _run_sequence(self):
         """The main logic loop for the test sequence."""
-        if fault:
-            # Simulated fault scenario: ramps to 1100V, then forces a failure state
-            if not self._ramp(range(100, 1101, 200), 1500, "test1", 500): return
-            self._set_values(voltage=1150, leakage=18.95)
-            if self.stop_event.wait(0.5): return
-            self._set_values(state="FAIL", test1="FAILED", test2="BYPASSED")
-            self.esp32.set_status("FAIL")
-            return
-
         # --- Standard Test Path ---
         # Test 1: High Voltage Ramp (100V to 1500V, 500µA limit)
         if not self._ramp(range(100, 1501, 200), 1500, "test1", 500): return
@@ -146,5 +145,5 @@ class TestController:
             leakage=0.0, 
             test1="STANDBY", 
             test2="STANDBY", 
-            hvil_state="UNKNOWN"
+            hvil_state="CLOSED"  # Keep CLOSED so a new test can start without pressing 'c' again
         )
