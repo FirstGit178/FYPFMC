@@ -14,7 +14,7 @@ class TabbedHipotGUI:
         self.root.title("Hipot System Control Panel")
         self.root.geometry("650x600")
 
-        # Connect the Controller to the Hardware (pass None if using timer-only updates)
+        # Connect the Controller to the Hardware (pass None if using timer only updates)
         self.controller = TestController(on_update=None, tester=tester, esp32=esp32)
 
         self.notebook = ttk.Notebook(self.root)
@@ -86,7 +86,7 @@ class TabbedHipotGUI:
 
 
     def apply_sim_settings(self):
-    # Avoid changing simulated readings while a test is running.
+    # Warning about changing simulated readings while a test is running.
         if self.controller.snapshot()["state"] == "TESTING":
             self.emu_status.config(text="Stop the test before changing settings.")
             return
